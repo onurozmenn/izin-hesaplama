@@ -28,10 +28,24 @@ const weekdayNames = [
   "Cumartesi",
   "Pazar",
 ];
+let holidayOverrides = {};
 
 document.querySelector("#footer-year").textContent = new Date().getFullYear();
 document.querySelector("#year").value = new Date().getFullYear() + 1;
-calculatePlan();
+submitButton.disabled = true;
+fetch("./holiday-overrides.json")
+  .then((response) => {
+    if (!response.ok) throw new Error("Resmi tatil takvimi yüklenemedi.");
+    return response.json();
+  })
+  .then((overrides) => {
+    holidayOverrides = overrides;
+    calculatePlan();
+  })
+  .catch((error) => {
+    submitButton.disabled = false;
+    showError(error.message);
+  });
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -53,6 +67,9 @@ function calculatePlan() {
     if (!Number.isInteger(maxLeaveDays) || maxLeaveDays < 0 || maxLeaveDays > 60) {
       throw new Error("İzin bütçesi 0 ile 60 gün arasında olmalı.");
     }
+    if (!Object.keys(holidayOverrides).length) {
+      throw new Error("Resmi tatil takvimi henüz yüklenmedi.");
+    }
     renderPlan(buildPlan(year, maxLeaveDays, countFridayDouble));
   } catch (error) {
     showError(error.message || "Bir hata oluştu. Lütfen tekrar dene.");
@@ -64,15 +81,20 @@ function calculatePlan() {
 
 function buildPlan(year, maxLeaveDays, countFridayDouble) {
   const holidays = getHolidays(year);
+  const halfDayHolidays = getHalfDayHolidays(year);
   const leaveDays = findEfficientLeaves(
     holidays,
     maxLeaveDays,
     countFridayDouble,
     year,
+    halfDayHolidays,
   );
-  const periods = calculateConsecutiveDays(leaveDays, holidays);
+  const periods = calculateConsecutiveDays(leaveDays, holidays, halfDayHolidays);
   const leaveDaysUsed = leaveDays.reduce(
-    (count, day) => count + (countFridayDouble && weekdayIndex(day) === 4 ? 2 : 1),
+    (count, day) =>
+      count +
+      (halfDayHolidays.includes(day) ? 0.5 : 1) *
+        (countFridayDouble && weekdayIndex(day) === 4 ? 2 : 1),
     0,
   );
   const allOffDays = new Set([...holidays, ...leaveDays]);
@@ -80,13 +102,19 @@ function buildPlan(year, maxLeaveDays, countFridayDouble) {
   for (let day = dayNumber(year, 1, 1); yearFromDay(day) === year; day += 1) {
     if (weekdayIndex(day) >= 5) allOffDays.add(day);
   }
+  const totalDaysOff =
+    allOffDays.size +
+    halfDayHolidays.filter((day) => !allOffDays.has(day)).length * 0.5;
 
   return {
     year,
     leaveDaysUsed,
-    totalDaysOff: allOffDays.size,
+    totalDaysOff,
     leaves: leaveDays.map((day) => ({
       formatted: formatDate(day, true),
+      leaveDays:
+        (halfDayHolidays.includes(day) ? 0.5 : 1) *
+        (countFridayDouble && weekdayIndex(day) === 4 ? 2 : 1),
     })),
     periods: periods.map((period) => ({
       start: formatDate(period[0]),
@@ -94,6 +122,14 @@ function buildPlan(year, maxLeaveDays, countFridayDouble) {
       days: period.at(-1) - period[0] + 1,
       leaves: period
         .filter((day) => leaveDays.includes(day))
+        .map((day) => ({
+          formatted: formatDate(day, true),
+          leaveDays:
+            (halfDayHolidays.includes(day) ? 0.5 : 1) *
+            (countFridayDouble && weekdayIndex(day) === 4 ? 2 : 1),
+        })),
+      halfDayHolidays: period
+        .filter((day) => halfDayHolidays.includes(day))
         .map((day) => ({ formatted: formatDate(day, true) })),
     })),
   };
@@ -109,14 +145,40 @@ function getHolidays(year) {
     dayNumber(year, 8, 30),
     dayNumber(year, 10, 29),
   ]);
-  const islamicYear = islamicYearAtGregorianNewYear(year);
-
-  for (let candidateYear = islamicYear - 1; candidateYear <= islamicYear + 1; candidateYear += 1) {
-    addIslamicHoliday(holidays, candidateYear, 10, 1, 3, year);
-    addIslamicHoliday(holidays, candidateYear, 12, 10, 4, year);
+  const override = holidayOverrides[String(year)];
+  if (override) {
+    addDateRange(holidays, override.ramadan.start, override.ramadan.days);
+    addDateRange(holidays, override.eidAlAdha.start, override.eidAlAdha.days);
+  } else {
+    const islamicYear = islamicYearAtGregorianNewYear(year);
+    for (let candidateYear = islamicYear - 1; candidateYear <= islamicYear + 1; candidateYear += 1) {
+      addIslamicHoliday(holidays, candidateYear, 10, 1, 3, year);
+      addIslamicHoliday(holidays, candidateYear, 12, 10, 4, year);
+    }
   }
 
   return [...holidays].sort((a, b) => a - b);
+}
+
+function getHalfDayHolidays(year) {
+  const override = holidayOverrides[String(year)];
+  return override
+    ? [override.ramadan.eve, override.eidAlAdha.eve]
+        .filter(Boolean)
+        .map((date) => {
+          const [dateYear, month, day] = date.split("-").map(Number);
+          return dayNumber(dateYear, month, day);
+        })
+        .filter((day) => weekdayIndex(day) < 5)
+    : [];
+}
+
+function addDateRange(holidays, date, length) {
+  const [year, month, day] = date.split("-").map(Number);
+  const firstDay = dayNumber(year, month, day);
+  for (let offset = 0; offset < length; offset += 1) {
+    holidays.add(firstDay + offset);
+  }
 }
 
 function addIslamicHoliday(holidays, year, month, day, length, selectedYear) {
@@ -153,10 +215,17 @@ function islamicToDayNumber(year, month, day) {
   return dayNumber(gregorianYear, gregorianMonth, gregorianDay);
 }
 
-function findEfficientLeaves(holidays, maxLeaves, countFridayDouble, year) {
+function findEfficientLeaves(
+  holidays,
+  maxLeaves,
+  countFridayDouble,
+  year,
+  halfDayHolidays,
+) {
   const start = holidays[0] - 10;
   const end = holidays.at(-1) + 10;
   const holidaySet = new Set(holidays);
+  const halfDaySet = new Set(halfDayHolidays);
   const clusters = [];
   let currentCluster = [];
 
@@ -200,7 +269,9 @@ function findEfficientLeaves(holidays, maxLeaves, countFridayDouble, year) {
   for (const candidate of potentialLeaves) {
     if (yearFromDay(candidate.day) !== year || leavesCount >= maxLeaves) continue;
     if (proposedLeaves.includes(candidate.day)) continue;
-    const leaveCost = countFridayDouble && weekdayIndex(candidate.day) === 4 ? 2 : 1;
+    const leaveCost =
+      (halfDaySet.has(candidate.day) ? 0.5 : 1) *
+      (countFridayDouble && weekdayIndex(candidate.day) === 4 ? 2 : 1);
     if (leavesCount + leaveCost > maxLeaves) continue;
     leavesCount += leaveCost;
     proposedLeaves.push(candidate.day);
@@ -208,8 +279,8 @@ function findEfficientLeaves(holidays, maxLeaves, countFridayDouble, year) {
   return proposedLeaves.sort((a, b) => a - b);
 }
 
-function calculateConsecutiveDays(leaveDays, holidays) {
-  const allDays = new Set([...leaveDays, ...holidays]);
+function calculateConsecutiveDays(leaveDays, holidays, halfDayHolidays) {
+  const allDays = new Set([...leaveDays, ...holidays, ...halfDayHolidays]);
   if (!allDays.size) return [];
 
   const sortedDays = [...allDays].sort((a, b) => a - b);
@@ -262,14 +333,15 @@ function dateParts(formatted) {
 
 function renderPlan(plan) {
   document.querySelector("#results-year").textContent = plan.year;
-  document.querySelector("#stat-leaves").textContent = plan.leaveDaysUsed;
+  document.querySelector("#stat-leaves").textContent = formatNumber(plan.leaveDaysUsed);
   document.querySelector("#stat-periods").textContent = plan.periods.length;
   document.querySelector("#stat-longest").textContent = Math.max(
     0,
     ...plan.periods.map((period) => period.days),
   );
-  document.querySelector("#stat-days-off").textContent = plan.totalDaysOff;
-  document.querySelector("#leave-count").textContent = `${plan.leaves.length} gün`;
+  document.querySelector("#stat-days-off").textContent = formatNumber(plan.totalDaysOff);
+  document.querySelector("#leave-count").textContent =
+    `${formatNumber(plan.leaveDaysUsed)} gün izin`;
 
   const leaveList = document.querySelector("#leave-list");
   leaveList.replaceChildren();
@@ -283,7 +355,7 @@ function renderPlan(plan) {
       const row = element("article", "leave-row");
       row.append(
         element("span", "date-mark", date.slice(0, 2)),
-        makeDateCopy(date, weekday),
+        makeDateCopy(date, weekday, leave.leaveDays),
       );
       leaveList.append(row);
     });
@@ -303,7 +375,7 @@ function renderPlan(plan) {
       );
 
       const leaveTags = element("div", "period-leaves");
-      if (period.leaves.length === 0) {
+      if (period.leaves.length === 0 && period.halfDayHolidays.length === 0) {
         leaveTags.append(
           element(
             "span",
@@ -311,11 +383,30 @@ function renderPlan(plan) {
             "Ek izin gerekmiyor · hafta sonu / resmi tatil",
           ),
         );
+      } else if (period.leaves.length === 0) {
+        leaveTags.append(
+          element("span", "period-no-leave", "Ek tam gün izin önerilmiyor"),
+        );
       } else {
         period.leaves.forEach((leave) => {
-          leaveTags.append(element("span", "period-leave-chip", leave.formatted));
+          leaveTags.append(
+            element(
+              "span",
+              "period-leave-chip",
+              `${leave.formatted} · ${formatNumber(leave.leaveDays)} gün izin`,
+            ),
+          );
         });
       }
+      period.halfDayHolidays.forEach((holiday) => {
+        leaveTags.append(
+          element(
+            "span",
+            "period-half-day-chip",
+            `Arife (yarım gün resmi tatil): ${holiday.formatted}`,
+          ),
+        );
+      });
 
       card.append(top, leaveTags);
       periodList.append(card);
@@ -325,10 +416,18 @@ function renderPlan(plan) {
   results.hidden = false;
 }
 
-function makeDateCopy(date, weekday) {
+function makeDateCopy(date, weekday, leaveDays) {
   const copy = element("span", "leave-row-copy");
-  copy.append(element("strong", "", date), element("small", "", weekday));
+  const leaveLabel = leaveDays === 0.5 ? "yarım gün izin" : `${formatNumber(leaveDays)} gün izin`;
+  copy.append(
+    element("strong", "", date),
+    element("small", "", `${weekday} · ${leaveLabel}`),
+  );
   return copy;
+}
+
+function formatNumber(number) {
+  return number.toLocaleString("tr-TR", { maximumFractionDigits: 1 });
 }
 
 function createEmptyMessage(message) {

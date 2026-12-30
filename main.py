@@ -1,4 +1,6 @@
+import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from convertdate import islamic
 
@@ -28,6 +30,11 @@ WEEKDAY_NAMES_TR = (
     "Cumartesi",
     "Pazar",
 )
+HOLIDAY_OVERRIDES = json.loads(
+    (Path(__file__).parent / "web" / "holiday-overrides.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 def format_turkish_date(dt: date, include_weekday: bool = False) -> str:
@@ -39,6 +46,14 @@ def format_turkish_date(dt: date, include_weekday: bool = False) -> str:
 
 def get_ramadan_celebrations(year: int = CURRENT_YEAR) -> list[str]:
     """Get celebration dates of Ramadan."""
+    override = HOLIDAY_OVERRIDES.get(str(year), {}).get("ramadan")
+    if override:
+        start = str_to_date(override["start"])
+        return [
+            (start + timedelta(days=offset)).isoformat()
+            for offset in range(override["days"])
+        ]
+
     islamic_year, _, _ = islamic.from_gregorian(year, 1, 1)
     date_range = []
     for candidate_year in range(islamic_year - 1, islamic_year + 2):
@@ -53,6 +68,14 @@ def get_ramadan_celebrations(year: int = CURRENT_YEAR) -> list[str]:
 
 def get_eid_al_adha_celebrations(year: int = CURRENT_YEAR) -> list[str]:
     """Get celebration dates of Eid al-Adha."""
+    override = HOLIDAY_OVERRIDES.get(str(year), {}).get("eidAlAdha")
+    if override:
+        start = str_to_date(override["start"])
+        return [
+            (start + timedelta(days=offset)).isoformat()
+            for offset in range(override["days"])
+        ]
+
     islamic_year, _, _ = islamic.from_gregorian(year, 1, 1)
     date_range = []
     for candidate_year in range(islamic_year - 1, islamic_year + 2):
@@ -62,6 +85,18 @@ def get_eid_al_adha_celebrations(year: int = CURRENT_YEAR) -> list[str]:
                 (eid_date + timedelta(days=i)).isoformat() for i in range(4)
             )
     return date_range
+
+
+def get_half_day_holidays(year: int) -> list[str]:
+    """Get officially observed half-day holiday dates for the given year."""
+    overrides = HOLIDAY_OVERRIDES.get(str(year), {})
+    return [
+        holiday["eve"]
+        for holiday in (overrides.get("ramadan"), overrides.get("eidAlAdha"))
+        if holiday
+        and "eve" in holiday
+        and str_to_date(holiday["eve"]).weekday() < 5
+    ]
 
 
 def get_holidays(year: int) -> dict[str, str | list[str]]:
@@ -88,9 +123,11 @@ def find_efficient_leaves(
     max_leaves: int = DEFAULT_LEAVE_DAYS,
     count_friday_double: bool = False,
     year: int | None = None,
+    half_day_holidays: list[date] | None = None,
 ) -> list[date]:
     """Find efficient leave days based on holidays and weekends."""
     all_holiday_dates = set()
+    half_day_holiday_dates = set(half_day_holidays or [])
 
     # Convert all holidays to datetime objects
     for dates in holiday_dates:
@@ -176,13 +213,12 @@ def find_efficient_leaves(
         if leaves_count >= max_leaves:
             break
         if date not in proposed_leaves:
-            # Count Friday as 2 days if enabled
+            leave_cost = 0.5 if date in half_day_holiday_dates else 1
             if count_friday_double and date.weekday() == 4:  # Friday
-                if leaves_count + 2 > max_leaves:
-                    continue
-                leaves_count += 2
-            else:
-                leaves_count += 1
+                leave_cost *= 2
+            if leaves_count + leave_cost > max_leaves:
+                continue
+            leaves_count += leave_cost
             proposed_leaves.append(date)
     return sorted(proposed_leaves)
 
@@ -190,6 +226,7 @@ def find_efficient_leaves(
 def calculate_consecutive_days(
     proposed_leaves: list[date],
     all_holidays: list[date],
+    half_day_holidays: list[date] | None = None,
 ) -> list[list[date]]:
     """Calculate consecutive days from proposed leaves and all holidays."""
     consecutive_periods = []
@@ -201,6 +238,7 @@ def calculate_consecutive_days(
     # Add all holidays and proposed leaves
     all_dates.update(proposed_leaves)
     all_dates.update(all_holidays)
+    all_dates.update(half_day_holidays or [])
 
     # Add all weekends between min and max dates
     if all_dates:
@@ -253,19 +291,32 @@ def main():
     )
 
     holidays = list(get_holidays(year).values())
+    half_day_holidays = [
+        str_to_date(dt) for dt in get_half_day_holidays(year)
+    ]
     proposed_leaves = find_efficient_leaves(
-        holidays, max_leaves, count_friday_double, year
+        holidays, max_leaves, count_friday_double, year, half_day_holidays
     )
 
     # Calculate actual used days considering Friday double counting
     used_days = sum(
-        2 if count_friday_double and dt.weekday() == 4 else 1 for dt in proposed_leaves
+        (0.5 if dt in half_day_holidays else 1)
+        * (2 if count_friday_double and dt.weekday() == 4 else 1)
+        for dt in proposed_leaves
     )
 
     print(
         f"\n{year} için Önerilen İzin Günleri ({max_leaves} günün {used_days} günü kullanılıyor):"
     )
-    print("\n".join([f"- {format_turkish_date(dt, True)}" for dt in proposed_leaves]))
+    print(
+        "\n".join(
+            [
+                f"- {format_turkish_date(dt, True)}"
+                + (" (0,5 gün izin)" if dt in half_day_holidays else "")
+                for dt in proposed_leaves
+            ]
+        )
+    )
 
     all_holidays = [
         str_to_date(date)
@@ -277,8 +328,8 @@ def main():
     all_off_days = set()
 
     # Tüm haftasonlarını ekle
-    current = datetime(year, 1, 1)
-    end = datetime(year, 12, 31)
+    current = date(year, 1, 1)
+    end = date(year, 12, 31)
     while current <= end:
         if current.weekday() >= 5:  # Cumartesi veya Pazar
             all_off_days.add(current)
@@ -287,8 +338,13 @@ def main():
     # Resmi tatiller ve önerilen izinleri ekle
     all_off_days.update(all_holidays)
     all_off_days.update(proposed_leaves)
+    total_off_days = len(all_off_days) + sum(
+        0.5 for dt in half_day_holidays if dt not in all_off_days
+    )
 
-    consecutive_periods = calculate_consecutive_days(proposed_leaves, all_holidays)
+    consecutive_periods = calculate_consecutive_days(
+        proposed_leaves, all_holidays, half_day_holidays
+    )
 
     print("\nUzun Hafta Sonu/Tatil Dönemleri:")
     total_consecutive_days = 0
@@ -299,7 +355,11 @@ def main():
         total_consecutive_days += days
         leave_dates = [dt for dt in period if dt in proposed_leaves]
         leave_text = (
-            ", ".join(format_turkish_date(dt) for dt in leave_dates)
+            ", ".join(
+                format_turkish_date(dt)
+                + (" (0,5 gün)" if dt in half_day_holidays else "")
+                for dt in leave_dates
+            )
             if leave_dates
             else "İzin gerekmiyor"
         )
@@ -307,10 +367,19 @@ def main():
             f"- {format_turkish_date(start)} ile {format_turkish_date(end)} arası: "
             f"{days} gün (Alınacak izin günleri: {leave_text})",
         )
+        partial_holidays = [dt for dt in period if dt in half_day_holidays]
+        if partial_holidays:
+            print(
+                "  Arefe yarım günleri: "
+                + ", ".join(
+                    format_turkish_date(dt, True) for dt in partial_holidays
+                )
+            )
 
     print(f"\nToplam ardışık tatil günleri: {total_consecutive_days}")
     print(
-        f"{year} yılı içerisinde bulunan toplam tatil günleri (tüm haftasonları + resmi tatiller + izinler): {len(all_off_days)}"
+        f"{year} yılı içerisinde bulunan toplam tatil günleri "
+        f"(tüm haftasonları + resmi tatiller + izinler): {total_off_days:g}"
     )
 
 

@@ -9,6 +9,7 @@ from main import (
     calculate_consecutive_days,
     find_efficient_leaves,
     format_turkish_date,
+    get_half_day_holidays,
     get_holidays,
     str_to_date,
 )
@@ -18,6 +19,7 @@ STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/holiday-overrides.json": ("holiday-overrides.json", "application/json; charset=utf-8"),
 }
 
 
@@ -28,12 +30,16 @@ def calculate_plan(year: int, max_leaves: int, count_friday_double: bool) -> dic
         for value in holiday_values
         for holiday in (value if isinstance(value, list) else [value])
     ]
+    half_day_holidays = [
+        str_to_date(holiday) for holiday in get_half_day_holidays(year)
+    ]
     leave_dates = find_efficient_leaves(
-        holiday_values, max_leaves, count_friday_double, year
+        holiday_values, max_leaves, count_friday_double, year, half_day_holidays
     )
-    periods = calculate_consecutive_days(leave_dates, holidays)
+    periods = calculate_consecutive_days(leave_dates, holidays, half_day_holidays)
     weekday_count = sum(
-        2 if count_friday_double and leave.weekday() == 4 else 1
+        (0.5 if leave in half_day_holidays else 1)
+        * (2 if count_friday_double and leave.weekday() == 4 else 1)
         for leave in leave_dates
     )
 
@@ -43,17 +49,27 @@ def calculate_plan(year: int, max_leaves: int, count_friday_double: bool) -> dic
         if current.weekday() >= 5:
             all_off_dates.add(current)
         current = date.fromordinal(current.toordinal() + 1)
+    total_days_off = len(all_off_dates) + sum(
+        0.5 for holiday in half_day_holidays if holiday not in all_off_dates
+    )
 
     return {
         "year": year,
         "leaveDaysUsed": weekday_count,
         "maxLeaveDays": max_leaves,
-        "totalDaysOff": len(all_off_dates),
+        "totalDaysOff": total_days_off,
         "totalConsecutiveDays": sum(
             (period[-1] - period[0]).days + 1 for period in periods
         ),
         "leaves": [
-            {"date": leave.isoformat(), "formatted": format_turkish_date(leave, True)}
+            {
+                "date": leave.isoformat(),
+                "formatted": format_turkish_date(leave, True),
+                "leaveDays": (
+                    0.5 if leave in half_day_holidays else 1
+                )
+                * (2 if count_friday_double and leave.weekday() == 4 else 1),
+            }
             for leave in leave_dates
         ],
         "periods": [
@@ -65,9 +81,21 @@ def calculate_plan(year: int, max_leaves: int, count_friday_double: bool) -> dic
                     {
                         "date": leave.isoformat(),
                         "formatted": format_turkish_date(leave, True),
+                        "leaveDays": (
+                            0.5 if leave in half_day_holidays else 1
+                        )
+                        * (2 if count_friday_double and leave.weekday() == 4 else 1),
                     }
                     for leave in period
                     if leave in leave_dates
+                ],
+                "halfDayHolidays": [
+                    {
+                        "date": holiday.isoformat(),
+                        "formatted": format_turkish_date(holiday, True),
+                    }
+                    for holiday in period
+                    if holiday in half_day_holidays
                 ],
             }
             for period in periods

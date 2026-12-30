@@ -11,7 +11,7 @@ python app.py
 
 Tarayıcıda [http://127.0.0.1:8000](http://127.0.0.1:8000) adresini açın. Yılı, izin bütçenizi ve cuma günlerinin çift sayılıp sayılmayacağını seçerek planınızı oluşturun. Sunucuyu `Ctrl+C` ile durdurabilirsiniz.
 
-Web sürümü sunucuya ihtiyaç duymadan tarayıcıda da çalışır. GitHub Pages dağıtımı için `.github/workflows/pages.yml` iş akışı `web/` klasörünü yayınlar.
+Web sürümü sunucuya ihtiyaç duymadan tarayıcıda da çalışır. GitHub Pages dağıtımı için `.github/workflows/pages.yml` iş akışı `web/` klasörünü yayınlar. 2027 dini bayram tarihleri Diyanet takviminden alınır; diğer yıllar için Hicrî takvim hesabı tahminidir.
 
 Yayın adresi: [https://onurozmenn.github.io/izin-hesaplama/](https://onurozmenn.github.io/izin-hesaplama/)
 

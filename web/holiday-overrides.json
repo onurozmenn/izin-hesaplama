@@ -1,0 +1,15 @@
+{
+  "2027": {
+    "ramadan": {
+      "start": "2027-03-09",
+      "days": 3,
+      "eve": "2027-03-08"
+    },
+    "eidAlAdha": {
+      "start": "2027-05-16",
+      "days": 4,
+      "eve": "2027-05-15"
+    }
+  },
+  "source": "https://vakithesaplama.diyanet.gov.tr/icerik.php?icerik=154"
+}
