@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fb">
+    <title>İzin Planlayıcı | Tatilini uzat</title>
+    <link rel="stylesheet" href="./style.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="İzin Planlayıcı ana sayfa">
+          <span class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect x="3.5" y="5.5" width="17" height="15" rx="3" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M7.5 3.5v4M16.5 3.5v4M3.5 10h17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="m8 14 2.2 2.2L16.5 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span>izin<span class="brand-light">planla</span></span>
+        </a>
+        <span class="topbar-note"><span class="live-dot"></span> Akıllı tatil takvimin</span>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="eyebrow-line"></span> YILLIK İZİN PLANLAYICI</div>
+            <h1>İzinlerini uzat.<br><span>Tatili kap.</span></h1>
+            <p>Resmi tatilleri ve hafta sonlarını birleştir. Hangi gün izin alacağını, gün adıyla birlikte hemen gör.</p>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="sun"></div>
+            <div class="orbit orbit-one"></div>
+            <div class="orbit orbit-two"></div>
+            <div class="art-card">
+              <span class="art-card-label">UZUN HAFTA SONU</span>
+              <strong>4 <small>gün</small></strong>
+              <span class="art-card-dates">Planla ve yola çık <span>↗</span></span>
+            </div>
+            <span class="spark spark-one">✳</span>
+            <span class="spark spark-two">✦</span>
+            <div class="art-pill">✈&nbsp; Sıradaki durak?</div>
+          </div>
+        </section>
+
+        <section class="planner-card" aria-labelledby="planner-title">
+          <div class="planner-heading">
+            <div>
+              <div class="section-kicker">PLANINI OLUŞTUR</div>
+              <h2 id="planner-title">Biraz tatil hiç fena olmaz.</h2>
+            </div>
+            <span class="planner-icon" aria-hidden="true">✳</span>
+          </div>
+          <form id="planner-form">
+            <label class="field">
+              <span>Hangi yıl?</span>
+              <span class="input-wrap">
+                <input id="year" name="year" type="number" min="1900" max="2100" required>
+                <span class="input-suffix">YIL</span>
+              </span>
+            </label>
+            <label class="field">
+              <span>Kaç gün izin kullanabilirsin?</span>
+              <span class="input-wrap">
+                <input id="max-leave-days" name="maxLeaveDays" type="number" min="0" max="60" value="14" required>
+                <span class="input-suffix">GÜN</span>
+              </span>
+            </label>
+            <label class="toggle-field" for="friday-double">
+              <input id="friday-double" name="countFridayDouble" type="checkbox">
+              <span class="toggle" aria-hidden="true"></span>
+              <span class="toggle-copy"><strong>Cuma günleri çift sayılsın</strong><small>Cuma iznini 2 gün bütçeden düş</small></span>
+            </label>
+            <button id="submit-button" class="submit-button" type="submit">
+              <span>En iyi planı bul</span>
+              <span class="button-arrow" aria-hidden="true">↗</span>
+            </button>
+          </form>
+          <p id="error-message" class="error-message" role="alert" hidden></p>
+        </section>
+
+        <section id="results" class="results" aria-live="polite" hidden>
+          <div class="results-heading">
+            <div>
+              <div class="section-kicker">SANA ÖZEL PLAN</div>
+              <h2><span id="results-year"></span> için tatil fırsatların</h2>
+            </div>
+            <span class="results-caption">Tarihlerin hepsi gün adıyla birlikte 👇</span>
+          </div>
+
+          <div class="stats-grid">
+            <article class="stat-card stat-primary">
+              <span class="stat-icon">◷</span>
+              <span class="stat-label">KULLANILAN İZİN</span>
+              <strong><span id="stat-leaves">0</span><small> gün</small></strong>
+              <span class="stat-foot">Seçtiğin izin bütçesinden</span>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon stat-icon-green">↗</span>
+              <span class="stat-label">TATİL DÖNEMİ</span>
+              <strong><span id="stat-periods">0</span><small> dönem</small></strong>
+              <span class="stat-foot">Uzun hafta sonu fırsatı</span>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon stat-icon-yellow">☼</span>
+              <span class="stat-label">EN UZUN TATİL</span>
+              <strong><span id="stat-longest">0</span><small> gün</small></strong>
+              <span class="stat-foot">Aralıksız dinlenme zamanı</span>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon stat-icon-blue">▦</span>
+              <span class="stat-label">YILLIK TATİL GÜNÜ</span>
+              <strong><span id="stat-days-off">0</span><small> gün</small></strong>
+              <span class="stat-foot">Hafta sonu + resmi tatil + izin</span>
+            </article>
+          </div>
+
+          <div class="results-grid">
+            <section class="result-panel leave-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="section-kicker">TAKVİMİNE EKLE</div>
+                  <h3>İzin alacağın günler</h3>
+                </div>
+                <span id="leave-count" class="count-badge">0 gün</span>
+              </div>
+              <div id="leave-list" class="leave-list"></div>
+            </section>
+            <section class="result-panel periods-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="section-kicker">TATİLİ UZAT</div>
+                  <h3>Birleştirilmiş dönemler</h3>
+                </div>
+              </div>
+              <div id="period-list" class="period-list"></div>
+            </section>
+          </div>
+          <p class="disclaimer">Tatil tarihleri hesaplamaya dayalı tahminlerdir. Resmi tatil duyurularını ayrıca kontrol etmeni öneririz.</p>
+        </section>
+      </main>
+
+      <footer>
+        <span>© <span id="footer-year"></span> izinplanla</span>
+        <span>Tatilini iyi planla, keyfini çıkar.</span>
+      </footer>
+    </div>
+  </body>
+</html>
